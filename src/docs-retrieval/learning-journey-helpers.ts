@@ -50,6 +50,7 @@ import { isPrTestUrl } from '../lib/pr-test-marker';
 export { getMilestoneSlug };
 
 import { resolveActiveMilestoneSequence, resolveActiveMilestoneToolbarContext } from './active-milestone-sequence';
+import { isBackendGuideUrl } from '../constants/backend-guide';
 export { resolveActiveMilestoneSequence, resolveActiveMilestoneToolbarContext };
 export type { ActiveMilestoneToolbarContext } from './active-milestone-sequence';
 
@@ -656,7 +657,7 @@ export function setMilestoneCompletionPercentage(journeyBaseUrl: string, percent
 }
 
 function isBackendGuideJourney(journeyBaseUrl: string): boolean {
-  return journeyBaseUrl.startsWith('backend-guide:');
+  return isBackendGuideUrl(journeyBaseUrl);
 }
 
 /**
@@ -1216,7 +1217,7 @@ export async function markMilestoneDone(
       return false;
     });
     if (allMilestonesDone) {
-      if (journeyBaseUrl.startsWith('backend-guide:')) {
+      if (isBackendGuideUrl(journeyBaseUrl)) {
         await journeyCompletionStorage.set(journeyBaseUrl, 100);
       }
 

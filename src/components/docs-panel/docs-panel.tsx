@@ -167,6 +167,7 @@ import { LearningJourneyTab, CombinedPanelState, PackageOpenInfo } from '../../t
 import { getPackageRenderType, isSamePackageRepository } from '../../types/package.types';
 import type { Milestone, RawContent } from '../../types/content.types';
 import type { DocsPanelModelOperations, OpenDocsOptions, OpenLearningJourneyOptions } from './types';
+import { isBackendGuideUrl } from '../../constants/backend-guide';
 
 type TabLoadOutcome = 'completed' | 'error' | 'superseded';
 
@@ -257,7 +258,7 @@ class CombinedLearningJourneyPanel extends SceneObjectBase<CombinedPanelState> i
           packageInfo,
           Boolean(packageInfo?.packageManifest) ||
             url.startsWith('bundled:') ||
-            url.startsWith('backend-guide:') ||
+            isBackendGuideUrl(url) ||
             isPackageContentUrl(url)
         ),
       () => this.openEditorTab()
