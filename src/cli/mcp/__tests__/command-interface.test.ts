@@ -345,6 +345,12 @@ describe('validateCommandArgs', () => {
     expect((result.data as { unsupported?: string[] }).unsupported).toEqual(['dir']);
   });
 
+  it('never lets an agent name a snippets catalog file', () => {
+    const result = rejection(validateCommandArgs('create', { title: 'Guide', snippetsCatalog: '/etc/passwd' }));
+    expect(result).toMatchObject({ status: 'error', code: 'UNSUPPORTED_PARAMETER' });
+    expect((result.data as { unsupported?: string[] }).unsupported).toEqual(['snippetsCatalog']);
+  });
+
   it('rejects a withheld placement flag on add-block', () => {
     const result = rejection(
       validateCommandArgs('add-block', { type: 'section', id: 's1', title: 'S', before: 'other' })

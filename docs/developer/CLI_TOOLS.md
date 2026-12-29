@@ -157,7 +157,7 @@ The validator performs these checks in order:
 4. **Condition syntax** - Validates requirements/objectives mini-grammar
 5. **Duplicate title heading** - `blocks[0]` must not start with a heading that duplicates the guide title (bundled guides render the title above the content; App Platform guides do not, so their opening heading must be worded differently). This is an error, so the command fails; remove or reword the heading.
 6. **Guided step actions** - A `guided` block's steps must not use `navigate` or `popout`; the block waits for the reader to act and neither verb produces an interaction to wait on. This is an error, so the command fails. See [actions a guided step accepts](./interactive-examples/json-guide-format.md#actions-a-guided-step-accepts)
-7. **Snippet references** - When `--snippets-catalog` is supplied, every `snippet-ref` ID must be a key in that catalog
+7. **Snippet references** - When `--snippets-catalog` is supplied, every `snippet-ref` ID must be a key in that catalog. The authoring commands accept [the same option](#snippet-references-in-authoring-commands)
 
 Example output with condition warnings:
 
@@ -170,6 +170,17 @@ Example output with condition warnings:
 Warnings are reported for a file even when that file also has errors.
 
 In strict mode (`--strict`), warnings become errors and cause the command to fail.
+
+### Snippet references in authoring commands
+
+Every command that writes `content.json` or `manifest.json` accepts `--snippets-catalog <file>` too: `create`, `add-block`, `add-step`, `add-choice`, `add-hint`, `edit-block`, `move-block`, `remove-block`, `rename-block`, `rename-id`, `set-manifest` and `stamp-ids`. An unknown `snippet-ref` ID then stops the write, and the error gives its path.
+
+```bash
+node dist/cli/cli/index.js build-snippets shared/snippets -o /tmp/snippets-index.json
+node dist/cli/cli/index.js add-block markdown guides/my-guide --content "Hello" --snippets-catalog /tmp/snippets-index.json
+```
+
+The check covers the whole guide, not only the edited block. An unknown ID that was already there also stops the write, and `edit-block` can't change a `snippet-ref`, so correct it in `content.json` or remove the block. Without the option nothing checks these IDs. The authoring MCP doesn't offer it, because its callers must not name files on the server.
 
 ### Package validation
 
@@ -535,6 +546,7 @@ node dist/cli/cli/index.js stamp-ids <dir> [options]
 ### Options
 
 - `--check`: Print the ids that would be stamped and exit non-zero if there are any. Writes nothing.
+- `--snippets-catalog <file>`: Check every `snippet-ref` ID before writing. See [Snippet references in authoring commands](#snippet-references-in-authoring-commands).
 
 ### The rule
 

@@ -23,9 +23,11 @@ import {
   type StampedId,
 } from '../utils/package-io';
 import { issueToOutcome, renderError, type CommandOutcome } from '../utils/output';
+import { loadSnippetCatalogIds, snippetsCatalogParam } from '../utils/snippet-catalog';
 
 export const StampIdsCommand = z.object({
   dir: z.string().describe('package directory').meta({ role: 'io' }),
+  snippetsCatalog: snippetsCatalogParam,
   check: z
     .boolean()
     .default(false)
@@ -69,6 +71,7 @@ export async function runStampIds(args: StampIdsInput): Promise<CommandOutcome> 
 
     const validation = validatePackageState(content, state.manifest, {
       manifestSchemaVersionAuthored: state.manifestSchemaVersionAuthored,
+      snippetCatalogIds: loadSnippetCatalogIds(args.snippetsCatalog),
     });
     if (!validation.ok) {
       const first = validation.issues[0];

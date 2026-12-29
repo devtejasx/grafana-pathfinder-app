@@ -58,6 +58,7 @@ import {
   EMPTY_STEPS_MESSAGE,
 } from '../../types/json-guide.schema';
 import type { JsonBlock } from '../../types/json-guide.types';
+import { loadSnippetCatalogIds, snippetsCatalogParam } from '../utils/snippet-catalog';
 
 /**
  * Child collections a block schema owns that `add-block` must not expose: they are
@@ -73,6 +74,7 @@ const CHILD_COLLECTION_FIELDS = ['blocks', 'whenTrue', 'whenFalse', 'steps', 'ch
 function structuralShape(type: BlockType) {
   return {
     dir: z.string().describe('package directory containing content.json + manifest.json').meta({ role: 'io' }),
+    snippetsCatalog: snippetsCatalogParam,
     parent: z
       .string()
       .optional()
@@ -200,6 +202,7 @@ interface AddBlockArgs {
   before?: string;
   after?: string;
   position?: number;
+  snippetsCatalog?: string;
   fields: Record<string, unknown>;
 }
 
@@ -339,7 +342,10 @@ export async function runAddBlock(args: AddBlockArgs): Promise<CommandOutcome> {
           summary = `Added ${args.type} (id: ${assignedId}) at ${position}`;
         }
       },
-      shipsSidecar ? { mintIds: keepsReadTimeId } : {}
+      {
+        ...(shipsSidecar ? { mintIds: keepsReadTimeId } : {}),
+        snippetCatalogIds: loadSnippetCatalogIds(args.snippetsCatalog),
+      }
     );
     if (!result.validation.ok) {
       const issues = result.validation.issues;

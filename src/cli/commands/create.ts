@@ -25,6 +25,7 @@ import { newPackageState, PackageIOError, validatePackageState, writePackage } f
 import { resolveAuthor } from '../utils/manifest-author';
 import { readGitUserName } from '../utils/local-identity';
 import { issueToOutcome, renderError, type CommandOutcome } from '../utils/output';
+import { loadSnippetCatalogIds, snippetsCatalogParam } from '../utils/snippet-catalog';
 
 // Every field below is the same Zod instance the artifact schemas use for
 // `content.json` / `manifest.json` (`.describe()`/`.meta()` wrap it without
@@ -33,6 +34,7 @@ import { issueToOutcome, renderError, type CommandOutcome } from '../utils/outpu
 // steps later with a less specific error.
 export const CreateCommand = z.object({
   dir: z.string().describe('package directory to create (must not exist or must be empty)').meta({ role: 'io' }),
+  snippetsCatalog: snippetsCatalogParam,
   title: ContentJsonSchema.shape.title.describe('Guide title shown to learners').meta({ role: 'content' }),
   id: packageIdSchema
     .optional()
@@ -118,7 +120,15 @@ export async function runCreate(
   // Sanity-check the freshly built state — `newPackageState` already runs
   // `ManifestJsonSchema.parse`, but composing through the validator here
   // catches any drift between the builder and the cross-file checks.
-  const validation = validatePackageState(state.content, state.manifest);
+  let snippetCatalogIds;
+  try {
+    snippetCatalogIds = loadSnippetCatalogIds(args.snippetsCatalog);
+  } catch (err) {
+    return err instanceof PackageIOError
+      ? issueToOutcome(err.issues[0] ?? { code: err.code, message: err.message })
+      : { status: 'error', code: 'SCHEMA_VALIDATION', message: renderError(err) };
+  }
+  const validation = validatePackageState(state.content, state.manifest, { snippetCatalogIds });
   if (!validation.ok) {
     const first = validation.issues[0];
     if (!first) {

@@ -48,6 +48,7 @@ import {
   unverifiedSelectorWarning,
 } from '../utils/warnings';
 import { defineCommand, patchShape, pickSupplied, shapeKeys, withPolicy, type CommandShape } from '../contracts';
+import { loadSnippetCatalogIds, snippetsCatalogParam } from '../utils/snippet-catalog';
 
 /**
  * Every field any editable block type declares, first declaration winning.
@@ -96,6 +97,7 @@ function reorderGuard(instead: string) {
 
 export const EditBlockCommand = z.object({
   dir: z.string().describe('package directory').meta({ role: 'io' }),
+  snippetsCatalog: snippetsCatalogParam,
   id: z.string().describe('id of the block to edit').meta({ role: 'addressing' }),
   ...withPolicy(patchShape(blockFieldUnion()), { role: 'content' }),
   position: reorderGuard('to-position'),
@@ -180,10 +182,14 @@ export async function runEditBlock(args: EditBlockInput): Promise<CommandOutcome
   let changed: string[] = [];
   let legacyIdsMinted = 0;
   try {
-    const result = await mutateAndValidate(args.dir, ({ content }) => {
-      const r = editBlock(content, args.id, { patch });
-      changed = r.changed;
-    });
+    const result = await mutateAndValidate(
+      args.dir,
+      ({ content }) => {
+        const r = editBlock(content, args.id, { patch });
+        changed = r.changed;
+      },
+      { snippetCatalogIds: loadSnippetCatalogIds(args.snippetsCatalog) }
+    );
     if (!result.validation.ok) {
       const issues = result.validation.issues;
       if (issues.length === 0) {
