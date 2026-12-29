@@ -785,6 +785,8 @@ The report records each executed guide's identity, local content digest, and act
 
 The CLI builds an in-memory catalog from `--repository` on every run. It resolves the selected package, milestones, and prerequisites from that checkout, including renamed package directories. Missing required packages and duplicate IDs in the selected graph stop the run before leasing.
 
+A run checks only the packages it selects. An error in another package that has an ID is ignored. When neither `content.json` nor `manifest.json` gives an ID, the CLI can't tell whether the selected package needs that package, so it prints a warning with the directory and the error, and continues. The warning lists at most 10 packages. Use `validate --packages <dir>` to check the whole checkout.
+
 Catalog build errors for selected packages, dependency alternatives, or providers of required capabilities also stop the run before leasing. The error report includes the build errors, rather than silently choosing another provider. Errors in unrelated packages do not prevent a valid selected graph from running.
 
 For these cloud runs, `--repository <index-file>` also works: its parent directory becomes the checkout root. The CLI rebuilds the catalog instead of trusting the index contents. Local-target paths and published-source runs retain their existing index behavior.

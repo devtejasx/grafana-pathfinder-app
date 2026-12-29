@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -17,6 +17,7 @@ describe('local cloud catalog from a working checkout', () => {
   let prerequisiteDir: string;
   let stdout: jest.SpyInstance;
   let stderr: jest.SpyInstance;
+  let warn: jest.SpyInstance;
   let originalFetch: typeof fetch | undefined;
   let fetchSpy: jest.Mock;
 
@@ -50,6 +51,7 @@ describe('local cloud catalog from a working checkout', () => {
     });
     stdout = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     stderr = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     originalFetch = global.fetch;
     fetchSpy = jest.fn(() => {
       throw new Error('Remote content requested');
@@ -60,6 +62,7 @@ describe('local cloud catalog from a working checkout', () => {
   afterEach(() => {
     stdout.mockRestore();
     stderr.mockRestore();
+    warn.mockRestore();
     if (originalFetch) {
       Object.defineProperty(global, 'fetch', { configurable: true, value: originalFetch });
     } else {
@@ -639,7 +642,122 @@ describe('local cloud catalog from a working checkout', () => {
     const resolution = resolveRoot();
 
     expect(resolution.guides.map((guide) => JSON.parse(guide.content).id)).toEqual(['prerequisite', 'cloud-root']);
+    expect(warn).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  describe('packages without a usable ID', () => {
+    const breakPackage = (directory: string) => {
+      const dir = join(root, directory);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'manifest.json'), '{');
+      writeFileSync(join(dir, 'content.json'), '{');
+    };
+    const warning = () => {
+      expect(warn).toHaveBeenCalledTimes(1);
+      return String(warn.mock.calls[0]![0]).split('\n');
+    };
+    const dependOnEither = () =>
+      writeJson(join(rootDir, 'manifest.json'), {
+        id: 'cloud-root',
+        type: 'guide',
+        depends: [['broken-choice', 'prerequisite']],
+        testEnvironment: { tier: 'cloud' },
+      });
+
+    it('warns about a broken dependency alternative and runs with the valid one', () => {
+      dependOnEither();
+      breakPackage('a-broken');
+
+      const resolution = resolveRoot(root);
+
+      expect(resolution.guides.map((guide) => JSON.parse(guide.content).id)).toEqual(['prerequisite', 'cloud-root']);
+      expect(warning()).toEqual([
+        '⚠️  1 package in this checkout has no usable ID and was not checked:',
+        expect.stringMatching(/^ {3}a-broken: .*JSON/),
+      ]);
+    });
+
+    it('warns in the same way for a path', () => {
+      dependOnEither();
+      breakPackage('nested/a-broken');
+      const pathDir = join(root, 'my-path');
+      mkdirSync(pathDir);
+      writeJson(join(pathDir, 'manifest.json'), {
+        id: 'cloud-path',
+        type: 'path',
+        milestones: ['cloud-root'],
+        testEnvironment: { tier: 'cloud' },
+      });
+      writeJson(join(pathDir, 'content.json'), {
+        id: 'cloud-path',
+        title: 'Path',
+        blocks: [{ type: 'markdown', content: 'Path' }],
+      });
+
+      const resolution = resolveLocalMetapackage({
+        packageDir: pathDir,
+        repositoryPath: root,
+        grafanaUrl: 'http://localhost:3000',
+        currentTier: 'cloud',
+        cloudUrl: 'https://learn.grafana.net/',
+        verbose: false,
+        cloudTargetCapabilities: { sharedStackUrls: [], isolatedStack: true },
+      });
+
+      expect(resolution?.guides.map((guide) => JSON.parse(guide.content).id)).toEqual(['prerequisite', 'cloud-root']);
+      expect(warning()[1]).toMatch(/^ {3}nested\/a-broken: /);
+    });
+
+    it('does not take a directory name for a package ID', () => {
+      // The valid prerequisite moves away, and a broken package takes a directory with its ID as the name.
+      renameSync(prerequisiteDir, join(root, 'moved'));
+      breakPackage('prerequisite');
+
+      const resolution = resolveRoot(root);
+
+      expect(resolution.guides.map((guide) => JSON.parse(guide.content).id)).toEqual(['prerequisite', 'cloud-root']);
+      expect(warning()).toHaveLength(2);
+      expect(warning()[1]).toMatch(/^ {3}prerequisite: /);
+    });
+
+    it('lists at most 10 packages and counts the rest', () => {
+      for (let i = 0; i < 15; i++) {
+        breakPackage(`broken-${String(i).padStart(2, '0')}`);
+      }
+
+      resolveRoot(root);
+
+      const lines = warning();
+      expect(lines[0]).toBe('⚠️  15 packages in this checkout have no usable ID and were not checked:');
+      expect(lines).toHaveLength(12);
+      expect(lines[10]).toMatch(/^ {3}broken-09: /);
+      expect(lines[11]).toBe('   ...and 5 more');
+    });
+
+    it('puts the main failure first and limits the build errors after it', () => {
+      for (let i = 0; i < 15; i++) {
+        breakPackage(`broken-${String(i).padStart(2, '0')}`);
+      }
+      writeJson(join(rootDir, 'manifest.json'), {
+        id: 'cloud-root',
+        type: 'guide',
+        depends: ['nowhere'],
+        testEnvironment: { tier: 'cloud' },
+      });
+
+      let message = '';
+      try {
+        resolveRoot(root);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+
+      expect(message).toMatch(/^Failed to plan guide execution: [^;]*nowhere/);
+      expect(message.match(/broken-\d\d: /g)).toHaveLength(10);
+      expect(message).toMatch(/\.\.\.and 5 more$/);
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 
   it('does not write an executable catalog when the trusted builder finds an invalid selected package', async () => {

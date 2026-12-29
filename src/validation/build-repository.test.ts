@@ -81,6 +81,22 @@ describe('buildRepository', () => {
     }
   );
 
+  it('keeps the errors of packages without any usable ID apart, by directory', async () => {
+    const write = (dir: string, content: string, manifest: string) => {
+      fs.mkdirSync(path.join(tmpDir, dir), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, dir, 'content.json'), content);
+      fs.writeFileSync(path.join(tmpDir, dir, 'manifest.json'), manifest);
+    };
+    write('nested/broken', '{', '{');
+    write('known', '{', JSON.stringify({ id: 'known-id', type: 'guide' }));
+
+    const { errors, errorsByReference, unidentifiedErrors } = await buildRepository(tmpDir);
+
+    expect(errors).toHaveLength(2);
+    expect(unidentifiedErrors).toEqual([expect.stringMatching(/^nested\/broken: /)]);
+    expect([...errorsByReference.keys()]).toEqual(['known-id']);
+  });
+
   it('should skip content-only directories without manifest.json', async () => {
     writeJson(path.join(tmpDir, 'welcome-to-grafana', 'content.json'), {
       id: 'welcome-to-grafana',

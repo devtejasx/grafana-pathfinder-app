@@ -20,6 +20,7 @@ export interface LocalRepositorySource {
   duplicateIds?: ReadonlySet<string>;
   buildErrors?: readonly string[];
   errorsByReference?: ReadonlyMap<string, readonly string[]>;
+  unidentifiedErrors?: readonly string[];
 }
 
 export interface LocalMetapackageOptions {
@@ -255,12 +256,14 @@ export function loadLocalRepositorySource(
   let duplicateIds: ReadonlySet<string> | undefined;
   let buildErrors: readonly string[] | undefined;
   let errorsByReference: ReadonlyMap<string, readonly string[]> | undefined;
+  let unidentifiedErrors: readonly string[] | undefined;
   if (buildFromCheckout) {
     const built = indexRepository(repoBaseDir, { exclude: [...LOCAL_CHECKOUT_EXCLUDES] });
     repository = built.repository;
     duplicateIds = new Set(built.duplicateIds);
     buildErrors = built.errors;
     errorsByReference = built.errorsByReference;
+    unidentifiedErrors = built.unidentifiedErrors;
   } else if (existsSync(resolvedPath)) {
     const loaded = loadRepositoryIndex(resolvedPath);
     if (loaded.error) {
@@ -278,6 +281,7 @@ export function loadLocalRepositorySource(
     ...(duplicateIds ? { duplicateIds } : {}),
     ...(buildErrors ? { buildErrors } : {}),
     ...(errorsByReference ? { errorsByReference } : {}),
+    ...(unidentifiedErrors ? { unidentifiedErrors } : {}),
     loadGuideById(id: string, entry: RepositoryEntry): LoadedGuide | null {
       const rel = entry.path || `${id}/`;
       const contentPath = rel.endsWith('.json') ? join(repoBaseDir, rel) : join(repoBaseDir, rel, 'content.json');
@@ -294,6 +298,27 @@ export function loadLocalRepositorySource(
       return loadGuideFiles([contentPath])[0] ?? null;
     },
   };
+}
+
+const MAX_LISTED_BUILD_ERRORS = 10;
+
+function limitBuildErrors(errors: readonly string[] = []): string[] {
+  const omitted = errors.length - MAX_LISTED_BUILD_ERRORS;
+  return omitted > 0 ? [...errors.slice(0, MAX_LISTED_BUILD_ERRORS), `...and ${omitted} more`] : [...errors];
+}
+
+/**
+ * Says which packages the run could not even recognize. They never stop a run that resolves without
+ * them, because nothing shows that the selected package needs one.
+ */
+function warnAboutUnidentifiedPackages({ unidentifiedErrors = [] }: LocalRepositorySource): void {
+  const count = unidentifiedErrors.length;
+  if (count === 0) {
+    return;
+  }
+  const subject = count === 1 ? '1 package in this checkout has' : `${count} packages in this checkout have`;
+  const lines = limitBuildErrors(unidentifiedErrors).map((line) => `   ${line}`);
+  console.warn(`⚠️  ${subject} no usable ID and ${count === 1 ? 'was' : 'were'} not checked:\n${lines.join('\n')}`);
 }
 
 function assertUnambiguousLocalCloudGraph(repoSource: LocalRepositorySource, selectedIds?: readonly string[]): void {
@@ -325,7 +350,9 @@ function localPackageEntry(
 ): RepositoryEntry {
   const entry = repoSource.repository[manifest.id];
   if (!entry) {
-    const details = repoSource.buildErrors?.length ? `\n${repoSource.buildErrors.join('\n')}` : '';
+    const details = limitBuildErrors(repoSource.buildErrors)
+      .map((error) => `\n${error}`)
+      .join('');
     throw new Error(`Root package "${manifest.id}" is missing from the repository index.${details}`);
   }
   if (entry.type !== manifest.type) {
@@ -389,7 +416,7 @@ export function resolveLocalCloudGuide(
   });
   if (packagePlan.errors.length > 0) {
     throw new Error(
-      `Failed to plan guide execution: ${[...packagePlan.errors, ...(repoSource.buildErrors ?? [])].join('; ')}`
+      `Failed to plan guide execution: ${[...packagePlan.errors, ...limitBuildErrors(repoSource.buildErrors)].join('; ')}`
     );
   }
   assertUnambiguousLocalCloudGraph(repoSource, packagePlan.selectedPackageIds);
@@ -402,6 +429,7 @@ export function resolveLocalCloudGuide(
   if (plan.errors.length > 0) {
     throw new Error(`Failed to plan guide execution: ${plan.errors.join('; ')}`);
   }
+  warnAboutUnidentifiedPackages(repoSource);
   validatePlannedGuides(plan, options.verbose);
   validateLocalCloudPlan(plan, repoSource);
   assertSupportedLocalCloudSources(plan);
@@ -589,8 +617,11 @@ export function resolveLocalMetapackage(options: LocalMetapackageOptions): Local
     const executionPlan = hydrateExecutionPlan(packagePlan, new Map(), repoSource.repository, repoSource.loadGuideById);
     if (executionPlan.errors.length > 0) {
       throw new Error(
-        `Failed to plan guide execution: ${[...executionPlan.errors, ...(repoSource.buildErrors ?? [])].join('; ')}`
+        `Failed to plan guide execution: ${[...executionPlan.errors, ...limitBuildErrors(repoSource.buildErrors)].join('; ')}`
       );
+    }
+    if (options.currentTier === 'cloud') {
+      warnAboutUnidentifiedPackages(repoSource);
     }
     validatePlannedGuides(executionPlan, options.verbose, selection);
     if (options.currentTier === 'cloud') {
